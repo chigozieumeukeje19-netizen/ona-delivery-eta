@@ -125,7 +125,8 @@
     $("#rangeText").textContent = `${l} to ${h} min`;
     $("#ebMin").textContent = `${m} min`;
     $("#ebWin").textContent = `${clock(l)} to ${clock(h)}`;
-    $("#ringFg").style.strokeDashoffset = RING * (1 - Math.min(est, 60) / 60);
+    const ring = $("#ringFg");
+    if (ring) ring.style.strokeDashoffset = RING * (1 - Math.min(est, 60) / 60);
 
     const scale = (v) => `${Math.max(0, Math.min(100, ((v - 10) / 50) * 100))}%`;
     const fill = $("#rangeFill");
@@ -148,6 +149,9 @@
           `<li><span class="f">${describe(f, state)}</span><span class="delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(0)} min</span></li>`).join("")
       : `<li class="empty">Nothing is holding this order back. This is about as quick as this trip gets.</li>`;
   }
+
+  const _render = render;
+  render = function () { _render(); if (window.__pronto && window.__pronto.onRender) window.__pronto.onRender(); };
 
   // ---------- Map ----------
   function haversine(a, b) {
@@ -193,7 +197,12 @@
     if (map) {
       restPin.setLatLng([la1, lo1]);
       homePin.setLatLng([la2, lo2]);
-      map.fitBounds(L.latLngBounds([restPin.getLatLng(), homePin.getLatLng()]).pad(0.35), { animate: false, maxZoom: 15 });
+      const wide = window.innerWidth > 860;
+      map.fitBounds(L.latLngBounds([restPin.getLatLng(), homePin.getLatLng()]), {
+        animate: false, maxZoom: 15,
+        paddingTopLeft: wide ? [400, 60] : [36, 150],
+        paddingBottomRight: wide ? [60, 60] : [36, 60],
+      });
     } else {
       state.distance_km = haversine([la1, lo1], [la2, lo2]);
     }
@@ -317,7 +326,7 @@
   window.addEventListener("resize", updateBar);
 
   // exposed for testing in the browser console
-  window.__pronto = { state, predict: (s) => predict(s || state) };
+  window.__pronto = { state, predict: (s) => predict(s || state), getMap: () => map, names: { NG, TRAFFIC_LABEL, WEATHER_LABEL, fmtHour }, onRender: null };
 
   // ---------- Boot ----------
   bind();
