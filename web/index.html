@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ona · Know when your order lands</title>
+<meta name="description" content="Ona estimates food delivery times across Nigerian cities with a LightGBM model trained on 41,872 deliveries.">
+<meta property="og:title" content="Ona · Know when your order lands">
+<meta property="og:description" content="A machine learning delivery time estimator for Lagos, Abuja, Port Harcourt and more.">
+<meta name="theme-color" content="#0D1411">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="vendor/fonts/sora-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="logo" href="#top" aria-label="Ona home">
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="16" fill="#C6F432"/><path d="M8 21c4-1 5-9 9-10s5 3 7 2" stroke="#0D1411" stroke-width="2.6" fill="none" stroke-linecap="round"/><circle cx="8" cy="21" r="2.4" fill="#0D1411"/><circle cx="24" cy="13" r="2.4" fill="#0D1411"/></svg>
+      <span>ona</span>
+    </a>
+    <nav class="nav-links">
+      <a href="#plan">Plan an order</a>
+      <a href="#how">The model</a>
+      <a class="gh" href="https://github.com/chigozieumeukeje19-netizen/ona-delivery-eta" target="_blank" rel="noopener">Source code</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <section class="wrap hero">
+    <div class="hero-copy">
+      <p class="tag"><i></i>Delivery time, predicted</p>
+      <h1>Know the minute your order <em>lands.</em></h1>
+      <p class="lede">Choose where the food is coming from and where it's going. Ona reads the route, the weather, the traffic and your rider, then predicts the arrival time. On average it's within about 3 minutes.</p>
+    </div>
+  </section>
+
+  <form id="form" autocomplete="off" onsubmit="return false">
+    <section class="wrap stage" id="plan">
+      <!-- Route + map -->
+      <div class="panel route">
+        <div class="route-bar">
+          <div class="sel">
+            <label for="city">City</label>
+            <select id="city" name="city"></select>
+          </div>
+          <div class="sel">
+            <label for="fromArea">Pickup</label>
+            <select id="fromArea"></select>
+          </div>
+          <div class="sel">
+            <label for="toArea">Drop off</label>
+            <select id="toArea"></select>
+          </div>
+        </div>
+        <div class="map-wrap">
+          <div id="map" role="application" aria-label="Map. Drag the pickup and drop off pins to change the route."></div>
+          <div class="map-chip"><span id="distanceLabel">0 km</span> straight line · drag the pins</div>
+        </div>
+        <div class="field distance-fallback" id="distanceFallback" hidden>
+          <label for="distance">Distance <output id="distanceOut">5 km</output></label>
+          <input type="range" id="distance" min="1.5" max="21" step="0.5" value="5">
+        </div>
+        <p class="warn" id="distanceWarn" hidden>Longer than any trip the model learned from (21 km). Read this estimate as rough.</p>
+      </div>
+
+      <!-- ETA card -->
+      <aside class="panel eta-card" id="tracker" data-state="loading" aria-live="polite">
+        <div class="eta-head">
+          <span class="status-pill" id="statusPill"><i></i><span>Estimating</span></span>
+          <span class="track-sub" id="trackRestaurant">Lagos</span>
+        </div>
+
+        <div class="eta">
+          <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+            <circle cx="60" cy="60" r="52" class="ring-bg"/>
+            <circle cx="60" cy="60" r="52" class="ring-fg" id="ringFg"/>
+          </svg>
+          <div class="eta-text">
+            <span class="eta-min"><span id="etaMin">--</span></span>
+            <span class="eta-label">minutes away</span>
+          </div>
+        </div>
+        <p class="eta-window">Expect it <strong id="etaWindow">&nbsp;</strong></p>
+
+        <ol class="progress" aria-label="Order progress">
+          <li class="done"><i></i><span>Ordered</span></li>
+          <li class="now"><i></i><span>Kitchen</span></li>
+          <li><i></i><span>Rider</span></li>
+          <li><i></i><span>At your door</span></li>
+        </ol>
+
+        <div class="range-box">
+          <div class="range-row"><span>Probable window</span><strong id="rangeText">-- to -- min</strong></div>
+          <div class="range-bar" aria-hidden="true"><span id="rangeFill"></span><i id="rangeMark"></i></div>
+          <div class="range-scale" aria-hidden="true"><span>10</span><span>35</span><span>60 min</span></div>
+          <p class="tiny" id="rangeNote">About 3 in 4 real orders landed inside a window like this.</p>
+        </div>
+
+        <div class="why">
+          <h3>Adding or saving time</h3>
+          <ul id="whyList"><li class="skeleton"></li><li class="skeleton"></li></ul>
+          <p class="tiny">Each line compares this order with the same trip on a clear, quiet day with a top rated rider.</p>
+        </div>
+        <p class="error" id="errorBox" hidden>Couldn't load the model. Check your connection, then refresh.</p>
+      </aside>
+    </section>
+
+    <section class="wrap knobs">
+      <fieldset class="panel knob">
+        <legend><span class="k-num">A</span>The order</legend>
+        <div class="field">
+          <span class="label">Type</span>
+          <div class="chips" data-name="order_type">
+            <label><input type="radio" name="order_type" value="Meal" checked><span>Meal</span></label>
+            <label><input type="radio" name="order_type" value="Snack"><span>Snack</span></label>
+            <label><input type="radio" name="order_type" value="Drinks"><span>Drinks</span></label>
+            <label><input type="radio" name="order_type" value="Buffet"><span>Buffet</span></label>
+          </div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="hour">Time</label><select id="hour" name="order_hour"></select></div>
+          <div class="field"><label for="weekday">Day</label>
+            <select id="weekday" name="weekday">
+              <option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option>
+              <option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option>
+            </select></div>
+        </div>
+        <div class="field stepper-field">
+          <div><span class="label">Other drops on this trip</span><span class="sub">Batched orders slow riders down</span></div>
+          <div class="counter" role="group" aria-label="Other drops on this trip">
+            <button type="button" data-step="-1" aria-label="Fewer">&minus;</button>
+            <output id="multiOut">0</output>
+            <button type="button" data-step="1" aria-label="More">+</button>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset class="panel knob">
+        <legend><span class="k-num">B</span>The road</legend>
+        <div class="field">
+          <span class="label">Traffic</span>
+          <div class="segmented" data-name="traffic">
+            <label><input type="radio" name="traffic" value="Low" checked><span>Free</span></label>
+            <label><input type="radio" name="traffic" value="Medium"><span>Busy</span></label>
+            <label><input type="radio" name="traffic" value="High"><span>Heavy</span></label>
+            <label><input type="radio" name="traffic" value="Jam"><span>Go-slow</span></label>
+          </div>
+        </div>
+        <div class="field">
+          <span class="label">Weather</span>
+          <div class="chips" data-name="weather">
+            <label><input type="radio" name="weather" value="Sunny" checked><span>Sunny</span></label>
+            <label><input type="radio" name="weather" value="Cloudy"><span>Cloudy</span></label>
+            <label><input type="radio" name="weather" value="Windy"><span>Windy</span></label>
+            <label><input type="radio" name="weather" value="Fog"><span>Fog</span></label>
+            <label><input type="radio" name="weather" value="Stormy"><span>Rainstorm</span></label>
+            <label><input type="radio" name="weather" value="Sandstorms"><span>Dust storm</span></label>
+          </div>
+        </div>
+        <div class="field">
+          <span class="label">Area</span>
+          <div class="segmented" data-name="city_type">
+            <label><input type="radio" name="city_type" value="Metropolitian" checked><span>City center</span></label>
+            <label><input type="radio" name="city_type" value="Urban"><span>Town</span></label>
+            <label><input type="radio" name="city_type" value="Semi-Urban"><span>Outskirts</span></label>
+          </div>
+        </div>
+        <div class="field toggle-field">
+          <label class="toggle" for="festival">
+            <span><span class="label">Public holiday or festival</span><span class="sub">Christmas, Sallah, Easter and big events</span></span>
+            <input type="checkbox" id="festival" name="festival"><i aria-hidden="true"></i>
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset class="panel knob">
+        <legend><span class="k-num">C</span>The rider</legend>
+        <div class="field">
+          <label for="rating">Rating <output id="ratingOut">4.7</output></label>
+          <input type="range" id="rating" name="rider_rating" min="2.5" max="5" step="0.1" value="4.7">
+        </div>
+        <div class="field">
+          <label for="age">Age <output id="ageOut">30</output></label>
+          <input type="range" id="age" name="rider_age" min="20" max="39" step="1" value="30">
+        </div>
+        <div class="field">
+          <span class="label">Rides a</span>
+          <div class="chips" data-name="vehicle">
+            <label><input type="radio" name="vehicle" value="motorcycle" checked><span>Motorbike</span></label>
+            <label><input type="radio" name="vehicle" value="scooter"><span>Scooter</span></label>
+            <label><input type="radio" name="vehicle" value="electric_scooter"><span>E-scooter</span></label>
+            <label><input type="radio" name="vehicle" value="bicycle"><span>Bicycle</span></label>
+          </div>
+        </div>
+        <div class="field">
+          <span class="label">Bike condition</span>
+          <div class="segmented" data-name="vehicle_condition">
+            <label><input type="radio" name="vehicle_condition" value="0"><span>Poor</span></label>
+            <label><input type="radio" name="vehicle_condition" value="1"><span>Fair</span></label>
+            <label><input type="radio" name="vehicle_condition" value="2" checked><span>Good</span></label>
+            <label><input type="radio" name="vehicle_condition" value="3"><span>Great</span></label>
+          </div>
+        </div>
+      </fieldset>
+    </section>
+    <div class="wrap"><button type="button" class="reset" id="reset">Start over with a typical order</button></div>
+  </form>
+
+  <section class="how" id="how">
+    <div class="wrap">
+      <p class="tag"><i></i>Under the hood</p>
+      <h2>41,872 past deliveries taught it what slows an order down.</h2>
+      <p class="lede">The engine is a LightGBM model, a set of gradient boosted decision trees. We trained it on older days and tested it on 9 later days it had never seen. The trees run inside your browser, so nothing you type is sent anywhere.</p>
+
+      <div class="stats">
+        <div class="stat"><span class="stat-v" id="sMae">3.1</span><span class="stat-k">minutes off, on average</span></div>
+        <div class="stat"><span class="stat-v" id="sR2">0.83</span><span class="stat-k">R² score</span></div>
+        <div class="stat"><span class="stat-v" id="sCov">76%</span><span class="stat-k">of real times inside the window</span></div>
+        <div class="stat"><span class="stat-v" id="sRows">41,872</span><span class="stat-k">training deliveries</span></div>
+      </div>
+
+      <div class="how-grid">
+        <div class="panel chart">
+          <h3>Against simpler methods</h3>
+          <p class="sub">Average error in minutes on unseen days. Shorter bar wins.</p>
+          <div class="bars" id="compareBars"></div>
+          <p class="callout" id="compareNote"></p>
+        </div>
+        <div class="panel chart">
+          <h3>What moves the clock</h3>
+          <p class="sub">How much each factor weighs in the model's decisions.</p>
+          <div class="bars" id="importanceBars"></div>
+        </div>
+      </div>
+
+      <div class="steps">
+        <div><b>Clean</b><p>Fixed types, missing values and impossible GPS points in the raw data.</p></div>
+        <div><b>Shape</b><p>Turned coordinates into trip distance and dates into weekday and weekend signals.</p></div>
+        <div><b>Split by date</b><p>Earlier days for training, the last 9 days for testing.</p></div>
+        <div><b>Tune</b><p>25 rounds of settings, keeping the most accurate.</p></div>
+        <div><b>Range</b><p>Two more models estimate the fast and slow ends of each window.</p></div>
+        <div><b>Ship</b><p>Trees exported to JSON so the page works with no server.</p></div>
+      </div>
+
+      <div class="panel limits">
+        <h3>Honest limits</h3>
+        <p>The training data comes from Indian cities in 2022, because no public Nigerian delivery dataset of that size exists. Each Nigerian city here borrows the setting of a similar-sized city from that data. City makes up less than 1% of the model's decisions, while traffic, weather, distance and the rider carry most of the weight. Distance is measured as a straight line, so routes around the lagoon or across bridges will run longer. Treat Ona as a class demo, not a promise.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="eta-bar" id="etaBar" aria-hidden="true">
+  <span class="eb-dot"></span>
+  <div><span class="eb-k">Arriving in</span><strong id="ebMin">-- min</strong></div>
+  <span class="eb-w" id="ebWin"></span>
+</div>
+
+<footer class="foot">
+  <div class="wrap foot-inner">
+    <span>Ona, a machine learning class project.</span>
+    <span>Data: Kaggle Food Delivery Dataset · Map © OpenStreetMap contributors</span>
+  </div>
+</footer>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="model/predict.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
