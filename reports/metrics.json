@@ -1,35 +1,51 @@
 {
-  "test_start": "2022-03-29",
-  "train_rows": 33033,
-  "test_rows": 8839,
+  "train_rows": 15724,
+  "test_rows": 4388,
   "results": [
     {
-      "model": "Average time (baseline)",
-      "MAE": 7.67,
-      "RMSE": 9.522,
+      "model": "Average trip time",
+      "MAE": 11.78,
+      "RMSE": 15.57,
       "R2": -0.001
     },
     {
-      "model": "Linear regression (baseline)",
-      "MAE": 4.745,
-      "RMSE": 5.967,
-      "R2": 0.607
+      "model": "Distance at median speed",
+      "MAE": 9.35,
+      "RMSE": 13.74,
+      "R2": 0.22
+    },
+    {
+      "model": "Linear regression",
+      "MAE": 8.69,
+      "RMSE": 12.41,
+      "R2": 0.364
     },
     {
       "model": "LightGBM (tuned)",
-      "MAE": 3.134,
-      "RMSE": 3.902,
-      "R2": 0.832
+      "MAE": 7.83,
+      "RMSE": 12.43,
+      "R2": 0.362
     }
   ],
-  "range_coverage": 0.764,
+  "range_coverage": 0.479,
+  "median_speed_kmh": 22.38,
   "params": {
-    "num_leaves": 63,
+    "num_leaves": 7,
     "learning_rate": 0.03,
-    "min_child_samples": 80,
-    "subsample": 1.0,
-    "colsample_bytree": 1.0,
+    "min_child_samples": 20,
+    "subsample": 0.7,
+    "colsample_bytree": 0.6,
     "reg_lambda": 1.0,
-    "n_estimators": 300
+    "n_estimators": 1518
+  },
+  "importance": {
+    "distance_km": 66.5,
+    "pickup_hour": 4.7,
+    "weekday": 1.6,
+    "temperature": 3.8,
+    "rider_orders": 6.6,
+    "rider_days": 6.5,
+    "rider_rating": 4.0,
+    "rider_ratings": 6.3
   }
 }

@@ -1,101 +1,54 @@
-# Ona: Delivery Time Estimator
+# Ona: Nairobi Delivery Time Estimator
 
-Predicts how many minutes a food delivery will take, using machine learning
-trained on the Kaggle Food Delivery Dataset (41,872 cleaned orders).
+Predicts how many minutes a motorbike delivery in Nairobi takes **from pickup to drop off**, with a LightGBM model
+trained on real Sendy orders from Zindi's Sendy Logistics Challenge.
 
-**Live site:** https://chigozieumeukeje19-netizen.github.io/ona-delivery-eta/ (Nigerian cities: Lagos, Abuja, Port Harcourt, Ibadan, Enugu, Kano)
+**Live site:** https://chigozieumeukeje19-netizen.github.io/ona-delivery-eta/
+**Notebook:** `notebooks/Ona_Nairobi_Delivery_Time.ipynb` (Google Colab, pandas)
 
-The website (`web/`) runs the trained LightGBM model directly in the browser: the trees are
-exported to JSON by `scripts/export_model.py` and evaluated by `web/model/predict.js`, which
-matches the Python model to within 0.0001 minutes. No server is needed.
-
-**Notebook:** `notebooks/Delivery_Time_Estimator.ipynb` runs the whole pipeline in Google Colab
-with pandas (Runtime > Run all, then upload `data/clean_data.csv`).
-
-## Results (tested on 9 days the model never saw)
+## Results on the test week (days 25 to 31, never seen in training)
 
 | Model | MAE (minutes) | R² |
 |---|---|---|
-| Always guess the average | 7.67 | 0.00 |
-| Linear regression | 4.75 | 0.61 |
-| **LightGBM (tuned)** | **3.13** | **0.83** |
+| Guess the average trip time | 11.78 | -0.001 |
+| Distance at median speed | 9.35 | 0.22 |
+| Linear regression | 8.69 | 0.364 |
+| **LightGBM (tuned)** | **7.83** | **0.362** |
 
-On average the final model is off by about 3 minutes. It also gives a likely range
-(10th to 90th percentile), which contained the real delivery time 76% of the time on the test days.
+Distance carries about two thirds of the model's weight, followed by rider experience, time of day and temperature.
+The "likely window" on the site comes from two extra quantile models (25th and 75th percentile); on the test week
+48% of real trips fell inside it.
 
-Biggest drivers: rider rating, traffic, weather, stacked deliveries and distance
-(see `reports/feature_importance.png`).
+## Data
+
+Download from Zindi (free account): https://zindi.world/competitions/sendy-logistics-challenge/data
+Put `Train.csv` and `Riders.csv` in `data/`. They are not committed here because the data belongs to the competition.
+
+* 21,201 orders joined with 960 rider profiles (orders delivered, days on Sendy, average rating, number of ratings)
+* 1,089 impossible trips removed: under 1 minute, or faster than 60 km/h
+* Rain was missing for 97% of orders and customer type had almost no effect, so both were left out
 
 ## Run it
 
 ```bash
 pip install -r requirements.txt
-uvicorn api.main:app --reload
+cd src
+python prepare.py   # join and clean
+python eda.py       # exploration charts
+python tune.py      # random search, validated on days 19 to 24
+python train.py     # baselines, final model, charts
+cd .. && python scripts/export_model.py   # trees to JSON for the website
 ```
 
-Open http://127.0.0.1:8000, press **Load sample order**, then **Estimate**.
+Preview the site: `cd web && python -m http.server 8000`, then open http://localhost:8000.
 
-To rebuild everything from the data (features, charts, tuning, training), run
-`./run_all.sh` (Mac/Linux) or `run_all.bat` (Windows). This takes about a minute.
-If `models/model.pkl` fails to load on your machine, run `python src/train.py` to retrain it.
+## How the website works
 
-## How it works
+The trees are exported to JSON and evaluated in `web/model/predict.js`, which matches Python to within 0.0001 minutes,
+so the site needs no server and is hosted on GitHub Pages. Map distance is a straight line scaled by 1.47, the median
+ratio of road distance to straight line distance in the Sendy data.
 
-1. **Data** `data/clean_data.py` cleans the raw Kaggle file into `data/clean_data.csv`.
-2. **Features** `src/features.py` adds distance (haversine, from the four coordinates),
-   day of week, weekend flag and city code, and encodes the categories. Only information
-   known when the order is placed is used, so pickup/prep time is left out on purpose.
-3. **Split** `src/split.py` uses a time-based split: the last 20% of order dates is the
-   test set, so the model is always tested on future days.
-4. **Tuning** `src/tune.py` runs 25 random LightGBM settings and keeps the best
-   (`models/best_params.json`).
-5. **Training** `src/train.py` trains the baselines, the final model and the low/high range
-   models, then saves `models/model.pkl`, `reports/metrics.json` and the charts.
-6. **EDA** `src/eda.py` saves exploration charts to `reports/eda/`.
-7. **Backend** `api/main.py` is a FastAPI service with `POST /predict`, `GET /options`,
-   `GET /health`. Interactive docs are at http://127.0.0.1:8000/docs.
-8. **Frontend** `frontend/index.html` is a form that calls the API and shows the estimate and range.
+## Limits
 
-## Example API call
-
-```bash
-curl -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json" -d '{
-  "restaurant_lat": 12.914264, "restaurant_lon": 77.6784,
-  "delivery_lat": 12.984264, "delivery_lon": 77.7484,
-  "order_hour": 19, "weekday": 4, "order_type": "Meal", "multiple_deliveries": 1,
-  "weather": "Stormy", "traffic": "Jam", "city_type": "Metropolitian", "festival": "No",
-  "rider_age": 29, "rider_rating": 4.6, "vehicle": "motorcycle", "vehicle_condition": 1}'
-```
-
-Response: `{"estimated_minutes": 23, "range_minutes": [17, 28], "distance_km": 10.87}`
-
-## Rebuild the website model
-
-```bash
-python src/train.py
-python scripts/export_model.py   # writes web/model/model.json and meta.json
-```
-
-To preview the site locally: `cd web && python -m http.server 8000`, then open http://localhost:8000.
-
-## Project structure
-
-```
-web/        the Ona website (index.html, app.js, styles.css, model/)
-notebooks/  Google Colab notebook
-scripts/    export_model.py
-data/       clean_data.csv, clean_data.py
-src/        features.py, split.py, eda.py, tune.py, train.py
-models/     model.pkl, best_params.json
-reports/    metrics.json, model_comparison.png, feature_importance.png,
-            actual_vs_predicted.png, error_by_traffic.csv, eda/
-api/        main.py
-frontend/   index.html
-```
-
-## Limitations
-
-- The data covers about 8 weeks in 2022 from Indian cities, so it will not transfer
-  directly to Lagos or anywhere else without retraining on local data.
-- Distance is straight-line, not road distance.
-- "Metropolitian" is spelled that way in the source dataset and is kept for consistency.
+Riders log pickup and drop off by tapping in the app, so times are noisy and the model explains only about a third of the
+variation. The data covers bikes in Nairobi only, and weather was measured every three hours.

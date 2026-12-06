@@ -1,17 +1,15 @@
-"""Shared time-based split: the latest 20% of order dates are the test set,
-so the model is always judged on days it has never seen."""
-import pandas as pd
-from pathlib import Path
-ROOT = Path(__file__).resolve().parent.parent
+"""split.py
+The data covers one month. Days 1 to 24 train the model; days 25 to 31,
+the last week, test it, so it is always judged on days it has not seen.
+"""
+from prepare import load_and_clean
 from features import build_features, TARGET
 
+TEST_FROM_DAY = 25
 
-def load_split(path=ROOT / "data" / "clean_data.csv", test_frac=0.2):
-    df = pd.read_csv(path)
-    df["Order_Date"] = pd.to_datetime(df["Order_Date"])
-    df = df.sort_values("Order_Date").reset_index(drop=True)
-    dates = sorted(df["Order_Date"].unique())
-    cutoff = dates[int(len(dates) * (1 - test_frac))]
-    train, test = df[df["Order_Date"] < cutoff], df[df["Order_Date"] >= cutoff]
-    return (build_features(train), train[TARGET].values,
-            build_features(test), test[TARGET].values, cutoff)
+
+def load_split():
+    df = load_and_clean()
+    X, y = build_features(df), df[TARGET].values
+    is_test = (df["Pickup - Day of Month"] >= TEST_FROM_DAY).values
+    return X[~is_test], y[~is_test], X[is_test], y[is_test], df

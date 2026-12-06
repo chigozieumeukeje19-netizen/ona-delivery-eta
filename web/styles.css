@@ -262,3 +262,10 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border-radius: 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Nairobi edition additions */
+.city-tag { font-style: normal; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--lime); background: var(--lime-soft); padding: 3px 8px; border-radius: 999px; margin-left: 2px; }
+.pill-btn { height: 40px; padding: 0 10px; border-radius: 999px; border: 1.5px solid transparent; background: var(--raise); color: var(--text-2); font-size: 13px; font-weight: 500; cursor: pointer; transition: background .18s var(--ease), border-color .18s; white-space: nowrap; }
+.pill-btn:hover { background: var(--raise-2); color: var(--text); border-color: var(--line-2); }
+.pill-btn:active { transform: scale(0.97); }
+.note { margin-top: 10px; }

@@ -1,8 +1,6 @@
+# Sendy's data stays on Zindi: download it there (see README)
+data/*.csv
+scripts/test_cases.json
 __pycache__/
 *.pyc
-.venv/
-venv/
 .DS_Store
-scripts/test_cases.json
-data/features.csv
-.netlify

@@ -1,349 +1,227 @@
-// Ona: runs the delivery time model in the browser and drives the UI.
+// Ona (Nairobi): runs the Sendy delivery model in the browser and drives the step panel.
 (function () {
-  // Nigerian cities and areas. "model" is the similar-sized city from the training data
-  // that each one borrows for the model's city setting (less than 1% of its decisions).
-  const NG = {
-    lagos: { name: "Lagos", model: "MUM", areas: [
-      ["Lekki Phase 1 · Admiralty Way", 6.4474, 3.4720], ["Victoria Island · Adeola Odeku", 6.4316, 3.4185],
-      ["Ikoyi · Awolowo Road", 6.4500, 3.4320], ["Yaba · Herbert Macaulay Way", 6.5095, 3.3711],
-      ["Surulere · Adeniran Ogunsanya", 6.4938, 3.3561], ["Ikeja · Allen Avenue", 6.6018, 3.3515],
-      ["Maryland", 6.5713, 3.3667], ["Gbagada", 6.5543, 3.3895], ["Ajah", 6.4698, 3.5852], ["Festac Town", 6.4667, 3.2833],
-    ], from: 0, to: 3 },
-    abuja: { name: "Abuja", model: "BANG", areas: [
-      ["Wuse II · Aminu Kano Crescent", 9.0800, 7.4700], ["Maitama", 9.0882, 7.4934], ["Garki", 9.0371, 7.4895],
-      ["Asokoro", 9.0392, 7.5294], ["Jabi", 9.0657, 7.4239], ["Utako", 9.0700, 7.4400], ["Gwarinpa", 9.1099, 7.4083], ["Lugbe", 8.9800, 7.3800],
-    ], from: 0, to: 6 },
-    ph: { name: "Port Harcourt", model: "CHEN", areas: [
-      ["Old GRA", 4.7900, 7.0100], ["GRA Phase 2", 4.8156, 7.0049], ["Trans Amadi", 4.8180, 7.0390],
-      ["Rumuola", 4.8396, 6.9978], ["D-Line", 4.8085, 7.0070], ["Rumuokoro", 4.8700, 6.9970],
-    ], from: 1, to: 2 },
-    ibadan: { name: "Ibadan", model: "PUNE", areas: [
-      ["Bodija", 7.4335, 3.9150], ["University of Ibadan", 7.4443, 3.8998], ["Dugbe", 7.3876, 3.8851],
-      ["Ring Road", 7.3613, 3.8840], ["Challenge", 7.3400, 3.8800], ["Mokola", 7.4040, 3.8900],
-    ], from: 0, to: 2 },
-    enugu: { name: "Enugu", model: "COIMB", areas: [
-      ["Independence Layout", 6.4520, 7.5100], ["New Haven", 6.4400, 7.5050], ["GRA", 6.4550, 7.4950],
-      ["Trans Ekulu", 6.4750, 7.5050], ["Uwani", 6.4300, 7.4900],
-    ], from: 0, to: 3 },
-    kano: { name: "Kano", model: "JAP", areas: [
-      ["Nassarawa GRA", 12.0030, 8.5470], ["Sabon Gari", 12.0080, 8.5310], ["Bompai", 12.0150, 8.5550],
-      ["Fagge", 12.0100, 8.5150], ["Gyadi-Gyadi", 11.9800, 8.5300],
-    ], from: 0, to: 1 },
-  };
-  const areaName = (s) => s.split(" · ")[0];
-
-  // Hours the model saw in training: midnight and 8 AM to 11 PM
-  const HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0];
-  const TRAFFIC_LABEL = { Low: "Free flowing", Medium: "Busy", High: "Heavy", Jam: "Go-slow" };
-  const WEATHER_LABEL = { Sunny: "Sunny", Cloudy: "Cloudy", Windy: "Windy", Fog: "Fog", Stormy: "Rainstorm", Sandstorms: "Dust storm" };
-  const NICE_FEATURE = {
-    rider_rating: "Rider rating", traffic: "Traffic", weather: "Weather", multiple_deliveries: "Stacked drops",
-    distance_km: "Distance", rider_age: "Rider age", vehicle_condition: "Vehicle condition", festival: "Festival day",
-    city_code: "City", order_hour: "Time of day", city_type: "Area type",
-  };
-
   const $ = (s) => document.querySelector(s);
-  const form = $("#form");
-  let model = null, meta = null, map = null, restPin = null, homePin = null;
 
+  // Nairobi areas (approximate centers). Pins can be dragged anywhere.
+  const AREAS = [
+    ["Westlands", -1.2676, 36.8108], ["Nairobi CBD", -1.2864, 36.8172], ["Kilimani", -1.2921, 36.7856],
+    ["Upper Hill", -1.2990, 36.8143], ["Parklands", -1.2621, 36.8215], ["Lavington", -1.2797, 36.7700],
+    ["Kileleshwa", -1.2817, 36.7830], ["Industrial Area", -1.3070, 36.8560], ["South B", -1.3100, 36.8360],
+    ["Gigiri", -1.2335, 36.8022], ["Eastleigh", -1.2766, 36.8500], ["Karen", -1.3197, 36.7076],
+    ["Kasarani", -1.2200, 36.8960], ["Embakasi", -1.3200, 36.8950],
+  ];
+  const DAYS = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const HOURS = Array.from({ length: 15 }, (_, i) => i + 7);   // 7 AM to 9 PM, where nearly all orders fall
+
+  let model = null, meta = null, map = null, pinA = null, pinB = null, line = null;
   const state = {
-    city: "lagos", fromArea: 0, toArea: 3, distance_km: 5,
-    order_type: "Meal", order_hour: defaultHour(), weekday: (new Date().getDay() + 6) % 7,
-    multiple_deliveries: 0, traffic: "Low", weather: "Sunny", city_type: "Metropolitian", festival: "No",
-    rider_rating: 4.7, rider_age: 30, vehicle: "motorcycle", vehicle_condition: 2,
+    from: 0, to: 2, pinned: false, distance_km: 8,
+    pickup_hour: defaultHour(), weekday: ((new Date().getDay() + 6) % 7) + 1, temperature: 23.5,
+    rider_orders: 1209, rider_days: 872, rider_rating: 14.05, rider_ratings: 158,
   };
-  const TYPICAL = { ...state };
+  const START = { ...state };
 
-  function defaultHour() {
-    const h = new Date().getHours();
-    return HOURS.includes(h) ? h : 19;
-  }
-  function fmtHour(h) {
-    if (h === 0) return "12 AM";
-    if (h === 12) return "12 PM";
-    return h < 12 ? `${h} AM` : `${h - 12} PM`;
-  }
+  function defaultHour() { const h = new Date().getHours(); return HOURS.includes(h) ? h : 13; }
+  const fmtHour = (h) => (h === 12 ? "12 PM" : h < 12 ? `${h} AM` : `${h - 12} PM`);
+  const fmtNum = (n) => Math.round(n).toLocaleString("en-US");
+  const fmtDays = (d) => (d < 365 ? `${Math.round(d / 30)} months` : `${(d / 365).toFixed(1)} years`);
 
   // ---------- Model ----------
-  function toRow(s) {
-    const c = model.categories;
-    const code = (f, v) => { const i = c[f].indexOf(v); return i === -1 ? c[f].indexOf("Unknown") : i; };
-    const vals = {
-      distance_km: s.distance_km, order_hour: s.order_hour, weekday: s.weekday, is_weekend: s.weekday >= 5 ? 1 : 0,
-      rider_age: s.rider_age, rider_rating: s.rider_rating, vehicle_condition: s.vehicle_condition,
-      multiple_deliveries: s.multiple_deliveries,
-      weather: code("weather", s.weather), traffic: code("traffic", s.traffic), order_type: code("order_type", s.order_type),
-      vehicle: code("vehicle", s.vehicle), festival: code("festival", s.festival), city_type: code("city_type", s.city_type),
-      city_code: code("city_code", NG[s.city] ? NG[s.city].model : s.city),
-    };
-    return model.features.map((f) => vals[f]);
-  }
+  const row = (s) => model.features.map((f) => s[f]);
   function predict(s) {
-    const r = toRow(s);
+    const r = row(s);
     const est = TreeModel.scoreForest(model.estimate, r);
-    const lo = TreeModel.scoreForest(model.low, r);
-    const hi = TreeModel.scoreForest(model.high, r);
-    return { est, lo: Math.min(lo, est), hi: Math.max(hi, est) };
+    return { est, lo: Math.min(TreeModel.scoreForest(model.low, r), est), hi: Math.max(TreeModel.scoreForest(model.high, r), est) };
   }
 
-  // What-if breakdown: how much each factor adds compared with an ideal version of it
-  const IDEAL = { traffic: "Low", weather: "Sunny", multiple_deliveries: 0, rider_rating: 4.9, vehicle_condition: 2, festival: "No" };
-  function describe(f, s) {
-    switch (f) {
-      case "traffic": return `<b>${TRAFFIC_LABEL[s.traffic]}</b> roads`;
-      case "weather": return `<b>${WEATHER_LABEL[s.weather]}</b> weather`;
-      case "multiple_deliveries": return `<b>${s.multiple_deliveries}</b> other ${s.multiple_deliveries === 1 ? "drop" : "drops"} on the trip`;
-      case "rider_rating": return `Rider rated <b>${s.rider_rating.toFixed(1)}</b>`;
-      case "vehicle_condition": return `Vehicle in <b>${["poor", "fair", "good", "great"][s.vehicle_condition]}</b> shape`;
-      case "festival": return `<b>Festival</b> day`;
+  // Compare this trip with a typical order at the same distance, one factor group at a time
+  const GROUPS = [
+    { label: (s) => `Pickup at <b>${fmtHour(Math.floor(s.pickup_hour))}</b>`, keys: ["pickup_hour"], step: 0 },
+    { label: (s) => `<b>${DAYS[s.weekday]}</b>`, keys: ["weekday"], step: 1 },
+    { label: (s) => `<b>${s.temperature}°C</b> outside`, keys: ["temperature"], step: 1 },
+    { label: (s) => `Rider with <b>${fmtNum(s.rider_orders)}</b> deliveries`, keys: ["rider_orders", "rider_days", "rider_ratings"], step: 2 },
+    { label: (s) => `Rider rated <b>${s.rider_rating.toFixed(1)}</b>`, keys: ["rider_rating"], step: 2 },
+  ];
+  function breakdown(base) {
+    const out = [];
+    for (const g of GROUPS) {
+      const alt = { ...state };
+      g.keys.forEach((k) => (alt[k] = meta.typical[k]));
+      const d = base - predict(alt).est;
+      if (Math.abs(d) >= 0.5) out.push({ g, d });
     }
-  }
-  function breakdown(s, base) {
-    const items = [];
-    for (const [f, v] of Object.entries(IDEAL)) {
-      if (s[f] === v) continue;
-      const d = base - predict({ ...s, [f]: v }).est;
-      if (Math.abs(d) >= 0.5) items.push({ f, d });
-    }
-    return items.sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+    return out.sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
   }
 
   // ---------- Render ----------
-  const RING = 2 * Math.PI * 52;
+  // Drop off time = the chosen pickup time plus the predicted minutes
   function clock(min) {
-    const t = new Date(Date.now() + min * 60000);
-    return t.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const t = Math.round(state.pickup_hour * 60 + min) % (24 * 60);
+    const h = Math.floor(t / 60), m = t % 60;
+    return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
   }
   function render() {
     if (!model) return;
     const { est, lo, hi } = predict(state);
-    const m = Math.round(est), l = Math.round(lo), h = Math.round(hi);
-
     $("#tracker").dataset.state = "ready";
-    $("#etaMin").textContent = m;
-    $("#etaWindow").textContent = `${clock(l)} to ${clock(h)}`;
-    $("#rangeText").textContent = `${l} to ${h} min`;
-    $("#ebMin").textContent = `${m} min`;
-    $("#ebWin").textContent = `${clock(l)} to ${clock(h)}`;
-    const ring = $("#ringFg");
-    if (ring) ring.style.strokeDashoffset = RING * (1 - Math.min(est, 60) / 60);
+    $("#etaMin").textContent = Math.round(est);
+    $("#etaClock").textContent = clock(est);
+    $("#rangeText").textContent = `${Math.round(lo)} to ${Math.round(hi)} min`;
+    const sc = (v) => `${Math.max(0, Math.min(100, (v / 90) * 100))}%`;
+    $("#rangeFill").style.left = sc(lo);
+    $("#rangeFill").style.width = `calc(${sc(hi)} - ${sc(lo)})`;
+    $("#rangeMark").style.left = sc(est);
+    const slow = est - predict({ ...state, ...pick(meta.typical, ["pickup_hour", "weekday", "temperature", "rider_orders", "rider_days", "rider_rating", "rider_ratings"]) }).est >= 3;
+    $("#statusPill").classList.toggle("slow", slow);
+    $("#statusPill span").textContent = slow ? "Slower than usual" : "Normal pace";
+    $("#trackRoute").textContent = state.pinned
+      ? `Custom route · ${state.distance_km.toFixed(1)} km`
+      : `${AREAS[state.from][0]} to ${AREAS[state.to][0]} · ${state.distance_km.toFixed(1)} km`;
 
-    const scale = (v) => `${Math.max(0, Math.min(100, ((v - 10) / 50) * 100))}%`;
-    const fill = $("#rangeFill");
-    fill.style.left = scale(lo);
-    fill.style.width = `calc(${scale(hi)} - ${scale(lo)})`;
-    $("#rangeMark").style.left = scale(est);
-
-    const slow = est >= 35;
-    const pill = $("#statusPill");
-    pill.classList.toggle("slow", slow);
-    pill.querySelector("span").textContent = slow ? "Busy right now" : "On time";
-    const c = NG[state.city];
-    $("#trackRestaurant").textContent = state.pinned
-      ? `${c.name} · ${state.distance_km.toFixed(1)} km`
-      : `${areaName(c.areas[state.fromArea][0])} to ${areaName(c.areas[state.toArea][0])} · ${state.distance_km.toFixed(1)} km`;
-
-    const items = breakdown(state, est);
+    const items = breakdown(est);
     $("#whyList").innerHTML = items.length
-      ? items.slice(0, 5).map(({ f, d }) =>
-          `<li><span class="f">${describe(f, state)}</span><span class="delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(0)} min</span></li>`).join("")
-      : `<li class="empty">Nothing is holding this order back. This is about as quick as this trip gets.</li>`;
+      ? items.map(({ g, d }) => `<li><span class="f">${g.label(state)}</span><span class="delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(0)} min</span></li>`).join("")
+      : `<li class="empty">Nothing stands out. This trip should run at a typical pace for its distance.</li>`;
+    if (step === 3) buildSummary();
   }
-
-  const _render = render;
-  render = function () { _render(); if (window.__pronto && window.__pronto.onRender) window.__pronto.onRender(); };
+  const pick = (o, ks) => Object.fromEntries(ks.map((k) => [k, o[k]]));
 
   // ---------- Map ----------
-  function haversine(a, b) {
-    const R = 6371, toR = (x) => (x * Math.PI) / 180;
-    const dLat = toR(b[0] - a[0]), dLon = toR(b[1] - a[1]);
-    const s = Math.sin(dLat / 2) ** 2 + Math.cos(toR(a[0])) * Math.cos(toR(b[0])) * Math.sin(dLon / 2) ** 2;
+  function hav(a, b) {
+    const R = 6371, r = (x) => (x * Math.PI) / 180;
+    const s = Math.sin(r(b[0] - a[0]) / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(r(b[1] - a[1]) / 2) ** 2;
     return 2 * R * Math.asin(Math.sqrt(s));
   }
-  function pinIcon(cls, path) {
-    return L.divIcon({
-      className: "", iconSize: [36, 36], iconAnchor: [4, 36],
-      html: `<div class="pin ${cls}"><svg width="16" height="16" viewBox="0 0 24 24" fill="#fff">${path}</svg></div>`,
-    });
-  }
-  const REST_PATH = '<path d="M7 2v8a2 2 0 0 0 2 2v10h2V12a2 2 0 0 0 2-2V2h-1.5v6h-1V2h-1v6h-1V2zm9 0c-1.7 0-3 2-3 5v6h2v9h2V2z"/>';
-  const HOME_PATH = '<path d="M12 3 2 11h3v10h5v-6h4v6h5V11h3z"/>';
-  let routeLine = null;
-
   function updateDistance() {
-    if (restPin && homePin) {
-      state.distance_km = haversine(
-        [restPin.getLatLng().lat, restPin.getLatLng().lng],
-        [homePin.getLatLng().lat, homePin.getLatLng().lng]);
-      routeLine.setLatLngs([restPin.getLatLng(), homePin.getLatLng()]);
-    }
-    state.distance_km = Math.max(0.5, state.distance_km);
+    const a = pinA ? [pinA.getLatLng().lat, pinA.getLatLng().lng] : AREAS[state.from].slice(1);
+    let b = pinB ? [pinB.getLatLng().lat, pinB.getLatLng().lng] : AREAS[state.to].slice(1);
+    if (line) line.setLatLngs([a, b]);
+    state.distance_km = Math.max(1, hav(a, b) * (meta ? meta.road_factor : 1.47));
     $("#distanceLabel").textContent = `${state.distance_km.toFixed(1)} km`;
-    $("#distanceWarn").hidden = state.distance_km <= 21;
+    $("#distanceWarn").hidden = state.distance_km <= 27;
     render();
-  }
-  function fillAreas() {
-    const c = NG[state.city];
-    const opts = c.areas.map((ar, i) => `<option value="${i}">${ar[0]}</option>`).join("");
-    $("#fromArea").innerHTML = opts; $("#toArea").innerHTML = opts;
-    $("#fromArea").value = state.fromArea; $("#toArea").value = state.toArea;
   }
   function placeRoute() {
     state.pinned = false;
-    const c = NG[state.city];
-    const [, la1, lo1] = c.areas[state.fromArea];
-    let [, la2, lo2] = c.areas[state.toArea];
-    if (state.fromArea === state.toArea) { la2 += 0.012; lo2 += 0.012; }   // same area: a short trip down the road
+    const a = AREAS[state.from].slice(1);
+    const b = state.from === state.to ? [a[0] + 0.01, a[1] + 0.01] : AREAS[state.to].slice(1);
     if (map) {
-      restPin.setLatLng([la1, lo1]);
-      homePin.setLatLng([la2, lo2]);
+      pinA.setLatLng(a); pinB.setLatLng(b);
       const wide = window.innerWidth > 860;
-      map.fitBounds(L.latLngBounds([restPin.getLatLng(), homePin.getLatLng()]), {
-        animate: false, maxZoom: 15,
-        paddingTopLeft: wide ? [400, 60] : [36, 150],
-        paddingBottomRight: wide ? [60, 60] : [36, 60],
-      });
-    } else {
-      state.distance_km = haversine([la1, lo1], [la2, lo2]);
+      map.fitBounds(L.latLngBounds([a, b]), { animate: false, maxZoom: 15,
+        paddingTopLeft: wide ? [400, 60] : [36, 150], paddingBottomRight: wide ? [60, 60] : [36, 60] });
     }
     updateDistance();
   }
+  function pin(cls, path) {
+    return L.divIcon({ className: "", iconSize: [36, 36], iconAnchor: [4, 36],
+      html: `<div class="pin ${cls}"><svg width="16" height="16" viewBox="0 0 24 24">${path}</svg></div>` });
+  }
   function initMap() {
-    if (typeof L === "undefined") {
-      $(".map-wrap").hidden = true;
-      $("#distanceFallback").hidden = false;
-      return;
-    }
-    map = L.map("map", { zoomControl: true, scrollWheelZoom: false, attributionControl: true });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(map);
-    restPin = L.marker([0, 0], { draggable: true, icon: pinIcon("pin-rest", REST_PATH), title: "Restaurant", keyboard: true }).addTo(map);
-    homePin = L.marker([0, 0], { draggable: true, icon: pinIcon("pin-home", HOME_PATH), title: "You", keyboard: true }).addTo(map);
-    routeLine = L.polyline([], { color: "#C6F432", weight: 3, dashArray: "2 8", lineCap: "round", opacity: 0.7 }).addTo(map);
-    const onDrag = () => { state.pinned = true; updateDistance(); };
-    restPin.on("drag", onDrag);
-    homePin.on("drag", onDrag);
+    if (typeof L === "undefined") return;
+    map = L.map("map", { scrollWheelZoom: false });
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
+    pinA = L.marker(AREAS[0].slice(1), { draggable: true, title: "Pickup", icon: pin("pin-rest", '<path d="M20 7h-3V5a2 2 0 0 0-2-2H9a2 2 0 0 0-2 2v2H4a1 1 0 0 0-1 1v11a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8a1 1 0 0 0-1-1zM9 5h6v2H9z"/>') }).addTo(map);
+    pinB = L.marker(AREAS[2].slice(1), { draggable: true, title: "Drop off", icon: pin("pin-home", '<path d="M12 3 2 11h3v10h5v-6h4v6h5V11h3z"/>') }).addTo(map);
+    line = L.polyline([], { color: "#C6F432", weight: 3, dashArray: "2 8", lineCap: "round" }).addTo(map);
+    const drag = () => { state.pinned = true; updateDistance(); };
+    pinA.on("drag", drag); pinB.on("drag", drag);
+    window.addEventListener("resize", () => map.invalidateSize());
   }
 
   // ---------- Inputs ----------
-  function setSliderFill(el) {
-    const p = ((el.value - el.min) / (el.max - el.min)) * 100;
-    el.style.setProperty("--p", `${p}%`);
-  }
-  function syncForm() {
-    for (const name of ["order_type", "traffic", "weather", "city_type", "vehicle", "vehicle_condition"]) {
-      const el = form.querySelector(`input[name=${name}][value="${state[name]}"]`);
-      if (el) el.checked = true;
-    }
-    $("#city").value = state.city;
-    $("#hour").value = state.order_hour;
-    $("#weekday").value = state.weekday;
-    $("#festival").checked = state.festival === "Yes";
+  function fill(el) { el.style.setProperty("--p", `${((el.value - el.min) / (el.max - el.min)) * 100}%`); }
+  function sync() {
+    $("#fromArea").value = state.from; $("#toArea").value = state.to;
+    $("#hour").value = Math.floor(state.pickup_hour); $("#weekday").value = state.weekday;
+    $("#temp").value = state.temperature; $("#tempOut").textContent = `${state.temperature}°C`;
+    $("#orders").value = state.rider_orders; $("#ordersOut").textContent = fmtNum(state.rider_orders);
+    $("#days").value = state.rider_days; $("#daysOut").textContent = fmtDays(state.rider_days);
     $("#rating").value = state.rider_rating; $("#ratingOut").textContent = state.rider_rating.toFixed(1);
-    $("#age").value = state.rider_age; $("#ageOut").textContent = state.rider_age;
-    $("#multiOut").textContent = state.multiple_deliveries;
-    form.querySelector('[data-step="-1"]').disabled = state.multiple_deliveries <= 0;
-    form.querySelector('[data-step="1"]').disabled = state.multiple_deliveries >= 3;
-    form.querySelectorAll("input[type=range]").forEach(setSliderFill);
+    $("#nratings").value = state.rider_ratings; $("#nratingsOut").textContent = fmtNum(state.rider_ratings);
+    document.querySelectorAll("input[type=range]").forEach(fill);
   }
   function bind() {
-    $("#city").innerHTML = Object.entries(NG).map(([k, c]) => `<option value="${k}">${c.name}</option>`).join("");
-    fillAreas();
+    const opts = AREAS.map((a, i) => `<option value="${i}">${a[0]}</option>`).join("");
+    $("#fromArea").innerHTML = opts; $("#toArea").innerHTML = opts;
     $("#hour").innerHTML = HOURS.map((h) => `<option value="${h}">${fmtHour(h)}</option>`).join("");
-
-    form.addEventListener("change", (e) => {
-      const t = e.target;
-      if (t.type === "radio") state[t.name] = t.name === "vehicle_condition" ? Number(t.value) : t.value;
-      if (t.id === "city") { state.city = t.value; state.fromArea = NG[t.value].from; state.toArea = NG[t.value].to; fillAreas(); placeRoute(); return; }
-      if (t.id === "fromArea") { state.fromArea = Number(t.value); placeRoute(); return; }
-      if (t.id === "toArea") { state.toArea = Number(t.value); placeRoute(); return; }
-      if (t.id === "hour") state.order_hour = Number(t.value);
-      if (t.id === "weekday") state.weekday = Number(t.value);
-      if (t.id === "festival") state.festival = t.checked ? "Yes" : "No";
-      render();
-    });
-    form.addEventListener("input", (e) => {
-      const t = e.target;
-      if (t.id === "rating") { state.rider_rating = Number(t.value); $("#ratingOut").textContent = state.rider_rating.toFixed(1); }
-      if (t.id === "age") { state.rider_age = Number(t.value); $("#ageOut").textContent = state.rider_age; }
-      if (t.id === "distance") { state.distance_km = Number(t.value); $("#distanceOut").textContent = `${t.value} km`; updateDistance(); return; }
-      if (t.type === "range") setSliderFill(t);
-      render();
-    });
-    form.querySelectorAll("[data-step]").forEach((b) => b.addEventListener("click", () => {
-      state.multiple_deliveries = Math.max(0, Math.min(3, state.multiple_deliveries + Number(b.dataset.step)));
-      syncForm(); render();
+    $("#fromArea").onchange = (e) => { state.from = +e.target.value; placeRoute(); };
+    $("#toArea").onchange = (e) => { state.to = +e.target.value; placeRoute(); };
+    $("#hour").onchange = (e) => { state.pickup_hour = +e.target.value; render(); };
+    $("#weekday").onchange = (e) => { state.weekday = +e.target.value; render(); };
+    const slide = (id, key) => ($(id).oninput = (e) => { state[key] = +e.target.value; sync(); render(); });
+    slide("#temp", "temperature"); slide("#orders", "rider_orders"); slide("#days", "rider_days");
+    slide("#rating", "rider_rating"); slide("#nratings", "rider_ratings");
+    document.querySelectorAll("#presets button").forEach((b) => (b.onclick = () => {
+      state.pickup_hour = +b.dataset.hour; state.temperature = +b.dataset.temp; sync(); render();
     }));
-    $("#reset").addEventListener("click", () => {
-      Object.assign(state, TYPICAL); fillAreas(); syncForm(); placeRoute();
-    });
+    document.querySelectorAll("#riderPresets button").forEach((b) => (b.onclick = () => {
+      Object.assign(state, { rider_orders: +b.dataset.o, rider_days: +b.dataset.d, rider_rating: +b.dataset.r, rider_ratings: +b.dataset.n }); sync(); render();
+    }));
+    $("#reset").onclick = () => { Object.assign(state, START); sync(); placeRoute(); go(0); };
   }
 
-  // ---------- How it works ----------
+  // ---------- Steps ----------
+  const panes = [...document.querySelectorAll(".pane")], dots = [...document.querySelectorAll(".dot")];
+  const TITLES = ["Route", "When", "Rider", "Review"];
+  let step = 0;
+  function go(n) {
+    step = Math.max(0, Math.min(panes.length - 1, n));
+    panes.forEach((p, i) => (p.hidden = i !== step));
+    dots.forEach((d, i) => { d.classList.toggle("on", i === step); d.classList.toggle("done", i < step); });
+    $("#wzCount").textContent = `Step ${step + 1} of ${panes.length} · ${TITLES[step]}`;
+    $("#back").disabled = step === 0;
+    $("#next").textContent = step === panes.length - 2 ? "See my delivery" : step === panes.length - 1 ? "Plan another" : "Continue";
+    $(".wz-body").scrollTop = 0;
+    if (step === panes.length - 1) buildSummary();
+  }
+  function buildSummary() {
+    const route = state.pinned ? "Custom pins on the map" : `${AREAS[state.from][0]} to ${AREAS[state.to][0]}`;
+    const rows = [
+      [0, "Route", `${route} · ${state.distance_km.toFixed(1)} km by road`],
+      [1, "When", `${fmtHour(Math.floor(state.pickup_hour))} on ${DAYS[state.weekday]}, ${state.temperature}°C`],
+      [2, "Rider", `${fmtNum(state.rider_orders)} deliveries over ${fmtDays(state.rider_days)}, rated ${state.rider_rating.toFixed(1)}`],
+    ];
+    $("#summary").innerHTML = rows.map(([i, k, v]) => `<li><button type="button" data-go="${i}"><span class="sk">${k}</span><span class="sv">${v}</span><span class="se">Edit</span></button></li>`).join("");
+    $("#summary").querySelectorAll("button").forEach((b) => (b.onclick = () => go(+b.dataset.go)));
+  }
+  $("#back").onclick = () => go(step - 1);
+  $("#next").onclick = () => go(step === panes.length - 1 ? 0 : step + 1);
+  dots.forEach((d) => (d.onclick = () => go(+d.dataset.go)));
+
+  // ---------- Model drawer ----------
+  const NAMES = { distance_km: "Distance", pickup_hour: "Time of day", weekday: "Day of week", temperature: "Temperature",
+    rider_orders: "Rider deliveries", rider_days: "Time on Sendy", rider_rating: "Rider rating", rider_ratings: "Ratings received" };
   function renderHow() {
-    const m = meta.metrics;
-    const r = Object.fromEntries(m.results.map((x) => [x.model, x]));
-    const gbm = r["LightGBM (tuned)"];
+    const m = meta.metrics, r = Object.fromEntries(m.results.map((x) => [x.model, x]));
+    const gbm = r["LightGBM (tuned)"], avg = r["Average trip time"];
     $("#sMae").textContent = gbm.MAE.toFixed(1);
-    $("#sR2").textContent = gbm.R2.toFixed(2);
-    $("#sCov").textContent = `${Math.round(m.range_coverage * 100)}%`;
-    $("#sRows").textContent = (m.train_rows + m.test_rows).toLocaleString("en-US");
-
-    const cmp = [["Guess the average", r["Average time (baseline)"].MAE], ["Linear regression", r["Linear regression (baseline)"].MAE], ["Ona (LightGBM)", gbm.MAE, true]];
-    const maxC = Math.max(...cmp.map((c) => c[1]));
-    $("#compareBars").innerHTML = cmp.map(([n, v, hi]) =>
-      `<div class="bar ${hi ? "hi" : ""}"><span class="n">${n}</span><span class="t"><span data-w="${(v / maxC) * 100}"></span></span><span class="v">${v.toFixed(2)}</span></div>`).join("");
-
-    const imp = Object.entries(meta.importance).filter(([f]) => NICE_FEATURE[f]).sort((a, b) => b[1] - a[1]).slice(0, 7);
-    const maxI = imp[0][1];
-    $("#importanceBars").innerHTML = imp.map(([f, v], i) =>
-      `<div class="bar ${i === 0 ? "hi" : ""}"><span class="n">${NICE_FEATURE[f]}</span><span class="t"><span data-w="${(v / maxI) * 100}"></span></span><span class="v">${v.toFixed(0)}%</span></div>`).join("");
-
-    const lin = r["Linear regression (baseline)"].MAE;
-    $("#compareNote").innerHTML = `Ona's average error is <b>${Math.round((1 - gbm.MAE / lin) * 100)}% lower</b> than linear regression, and less than half of just guessing the average.`;
-    const cov = Math.round(m.range_coverage * 100);
-    $("#rangeNote").textContent = `On unseen days, ${cov}% of real delivery times landed inside the model's range.`;
-
-    const grow = () => document.querySelectorAll(".bar .t span").forEach((s) => (s.style.width = `${s.dataset.w}%`));
-    if ("IntersectionObserver" in window) {
-      const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { grow(); io.disconnect(); } }, { threshold: 0.2 });
-      io.observe($(".how-grid"));
-      setTimeout(grow, 2500);
-    } else grow();
+    $("#sBeat").textContent = `${Math.round((1 - gbm.MAE / avg.MAE) * 100)}%`;
+    $("#sRows").textContent = fmtNum(m.train_rows + m.test_rows);
+    const cmp = [["Guess the average", avg.MAE], ["Distance ÷ median speed", r["Distance at median speed"].MAE], ["Linear regression", r["Linear regression"].MAE], ["Ona (LightGBM)", gbm.MAE, 1]];
+    const mx = Math.max(...cmp.map((c) => c[1]));
+    $("#compareBars").innerHTML = cmp.map(([n, v, hi]) => `<div class="bar ${hi ? "hi" : ""}"><span class="n">${n}</span><span class="t"><span data-w="${(v / mx) * 100}"></span></span><span class="v">${v.toFixed(2)}</span></div>`).join("");
+    const imp = Object.entries(m.importance).sort((a, b) => b[1] - a[1]);
+    $("#importanceBars").innerHTML = imp.map(([f, v], i) => `<div class="bar ${i === 0 ? "hi" : ""}"><span class="n">${NAMES[f]}</span><span class="t"><span data-w="${(v / imp[0][1]) * 100}"></span></span><span class="v">${v.toFixed(0)}%</span></div>`).join("");
+    $("#rangeNote").textContent = `The middle half of similar trips. On the test week, ${Math.round(m.range_coverage * 100)}% of real trips landed inside it.`;
   }
+  const drawer = $("#how"), scrim = $("#scrim");
+  $("#openModel").onclick = () => {
+    scrim.hidden = false;
+    requestAnimationFrame(() => { drawer.classList.add("open"); scrim.classList.add("open"); });
+    drawer.setAttribute("aria-hidden", "false");
+    setTimeout(() => document.querySelectorAll(".bar .t span").forEach((s) => (s.style.width = `${s.dataset.w}%`)), 200);
+    $("#closeModel").focus();
+  };
+  const close = () => { drawer.classList.remove("open"); scrim.classList.remove("open"); drawer.setAttribute("aria-hidden", "true"); setTimeout(() => (scrim.hidden = true), 300); };
+  $("#closeModel").onclick = close; scrim.onclick = close;
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 
-  // Mobile: show the sticky ETA bar while the tracker card is scrolled away and the form is on screen
-  const etaBar = $("#etaBar");
-  function updateBar() {
-    const t = $("#tracker").getBoundingClientRect();
-    const how = $("#how").getBoundingClientRect();
-    const outOfView = t.bottom < 0 || t.top > window.innerHeight - 40;
-    etaBar.classList.toggle("show", model !== null && outOfView && how.top > window.innerHeight * 0.6);
-  }
-  window.addEventListener("scroll", updateBar, { passive: true });
-  window.addEventListener("resize", updateBar);
+  window.__ona = { state, predict: (s) => predict(s || state) };   // for testing in the console
 
-  // exposed for testing in the browser console
-  window.__pronto = { state, predict: (s) => predict(s || state), getMap: () => map, names: { NG, TRAFFIC_LABEL, WEATHER_LABEL, fmtHour }, onRender: null };
-
-  // ---------- Boot ----------
-  bind();
-  syncForm();
-  initMap();
+  bind(); sync(); initMap(); go(0);
   Promise.all([fetch("model/model.json").then((r) => r.json()), fetch("model/meta.json").then((r) => r.json())])
-    .then(([m, mt]) => {
-      model = m; meta = mt;
-      placeRoute();
-      renderHow();
-      setTimeout(updateBar, 50);
-      render();
-    })
-    .catch((err) => {
-      console.error(err);
-      $("#tracker").dataset.state = "error";
-      $("#errorBox").hidden = false;
-      $("#whyList").innerHTML = "";
-    });
+    .then(([m, mt]) => { model = m; meta = mt; renderHow(); placeRoute(); })
+    .catch((e) => { console.error(e); $("#tracker").dataset.state = "error"; $("#errorBox").hidden = false; $("#whyList").innerHTML = ""; });
 })();

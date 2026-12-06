@@ -1,144 +1,64 @@
 {
- "importance": {
-  "distance_km": 13.2,
-  "order_hour": 0.7,
-  "weekday": 0.1,
-  "is_weekend": 0.0,
-  "rider_age": 9.0,
-  "rider_rating": 22.0,
-  "vehicle_condition": 7.5,
-  "multiple_deliveries": 13.6,
-  "weather": 14.4,
-  "traffic": 15.9,
-  "order_type": 0.1,
-  "vehicle": 0.0,
-  "festival": 2.2,
-  "city_type": 0.5,
-  "city_code": 0.8
- },
- "cities": {
-  "AGR": [
-   27.1617,
-   78.043
-  ],
-  "ALH": [
-   25.4516,
-   81.8345
-  ],
-  "AURG": [
-   19.8759,
-   75.346
-  ],
-  "BANG": [
-   12.9702,
-   77.6405
-  ],
-  "BHP": [
-   23.2324,
-   77.4298
-  ],
-  "CHEN": [
-   13.0447,
-   80.2424
-  ],
-  "COIMB": [
-   11.0104,
-   76.9765
-  ],
-  "DEH": [
-   30.3425,
-   78.0612
-  ],
-  "GOA": [
-   15.5444,
-   73.7667
-  ],
-  "HYD": [
-   17.4315,
-   78.4004
-  ],
-  "INDO": [
-   22.745,
-   75.8876
-  ],
-  "JAP": [
-   26.9052,
-   75.7946
-  ],
-  "KNP": [
-   26.475,
-   80.3207
-  ],
-  "KOC": [
-   9.9857,
-   76.2968
-  ],
-  "KOL": [
-   22.5391,
-   88.3655
-  ],
-  "LUDH": [
-   30.8932,
-   75.8218
-  ],
-  "MUM": [
-   19.122,
-   72.8347
-  ],
-  "MYS": [
-   12.3232,
-   76.628
-  ],
-  "PUNE": [
-   18.5463,
-   73.8425
-  ],
-  "RANCHI": [
-   23.3592,
-   85.3254
-  ],
-  "SUR": [
-   21.1711,
-   72.7893
-  ],
-  "VAD": [
-   22.3105,
-   73.1678
-  ]
- },
  "metrics": {
-  "test_start": "2022-03-29",
-  "train_rows": 33033,
-  "test_rows": 8839,
+  "train_rows": 15724,
+  "test_rows": 4388,
   "results": [
    {
-    "model": "Average time (baseline)",
-    "MAE": 7.67,
-    "RMSE": 9.522,
+    "model": "Average trip time",
+    "MAE": 11.78,
+    "RMSE": 15.57,
     "R2": -0.001
    },
    {
-    "model": "Linear regression (baseline)",
-    "MAE": 4.745,
-    "RMSE": 5.967,
-    "R2": 0.607
+    "model": "Distance at median speed",
+    "MAE": 9.35,
+    "RMSE": 13.74,
+    "R2": 0.22
+   },
+   {
+    "model": "Linear regression",
+    "MAE": 8.69,
+    "RMSE": 12.41,
+    "R2": 0.364
    },
    {
     "model": "LightGBM (tuned)",
-    "MAE": 3.134,
-    "RMSE": 3.902,
-    "R2": 0.832
+    "MAE": 7.83,
+    "RMSE": 12.43,
+    "R2": 0.362
    }
   ],
-  "range_coverage": 0.764,
+  "range_coverage": 0.479,
+  "median_speed_kmh": 22.38,
   "params": {
-   "num_leaves": 63,
+   "num_leaves": 7,
    "learning_rate": 0.03,
-   "min_child_samples": 80,
-   "subsample": 1.0,
-   "colsample_bytree": 1.0,
+   "min_child_samples": 20,
+   "subsample": 0.7,
+   "colsample_bytree": 0.6,
    "reg_lambda": 1.0,
-   "n_estimators": 300
+   "n_estimators": 1518
+  },
+  "importance": {
+   "distance_km": 66.5,
+   "pickup_hour": 4.7,
+   "weekday": 1.6,
+   "temperature": 3.8,
+   "rider_orders": 6.6,
+   "rider_days": 6.5,
+   "rider_rating": 4.0,
+   "rider_ratings": 6.3
   }
+ },
+ "road_factor": 1.47,
+ "typical": {
+  "distance_km": 8.0,
+  "pickup_hour": 13.25,
+  "weekday": 3.0,
+  "temperature": 23.4,
+  "rider_orders": 1209.0,
+  "rider_days": 872.0,
+  "rider_rating": 14.05,
+  "rider_ratings": 158.0
  }
 }

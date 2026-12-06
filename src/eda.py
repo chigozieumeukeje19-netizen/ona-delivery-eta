@@ -1,44 +1,29 @@
-"""eda.py  Quick exploratory charts for the presentation, saved in reports/eda/"""
+"""eda.py  Exploration charts saved in reports/eda/"""
+from pathlib import Path
 import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from split import ROOT
-from features import build_features, TARGET
+from prepare import load_and_clean
+from features import build_features
 
-df = pd.read_csv(ROOT / "data" / "clean_data.csv")
-X = build_features(df); X["minutes"] = df[TARGET]
+ROOT = Path(__file__).resolve().parent.parent
 out = ROOT / "reports" / "eda"; out.mkdir(parents=True, exist_ok=True)
-BLUE = "#2f6fde"
+df = load_and_clean(); X = build_features(df); X["minutes"] = df["minutes"].values
+G = "#7FB800"
 
-def save(name, title, xlabel, ylabel):
-    plt.title(title); plt.xlabel(xlabel); plt.ylabel(ylabel)
-    plt.tight_layout(); plt.savefig(out / name, dpi=150); plt.close()
+def save(name, title, xl, yl):
+    plt.title(title); plt.xlabel(xl); plt.ylabel(yl); plt.tight_layout(); plt.savefig(out / name, dpi=150); plt.close()
 
-plt.figure(figsize=(7, 4)); plt.hist(X["minutes"], bins=45, color=BLUE)
-save("1_delivery_time_distribution.png", "How long deliveries take", "Minutes", "Orders")
-
-plt.figure(figsize=(7, 4))
-X.groupby(pd.cut(X["distance_km"], range(0, 23, 2)), observed=True)["minutes"].mean().plot(marker="o", color=BLUE)
-save("2_time_vs_distance.png", "Longer distance, longer delivery", "Distance (km)", "Avg minutes")
-
-plt.figure(figsize=(7, 4))
-X.groupby("traffic", observed=True)["minutes"].mean().reindex(["Low", "Medium", "High", "Jam"]).plot.bar(color=BLUE)
-save("3_time_by_traffic.png", "Traffic effect", "Traffic", "Avg minutes")
-
-plt.figure(figsize=(7, 4))
-X.groupby("weather", observed=True)["minutes"].mean().sort_values().plot.bar(color=BLUE)
-save("4_time_by_weather.png", "Weather effect", "Weather", "Avg minutes")
-
-plt.figure(figsize=(7, 4))
-X.groupby("order_hour")["minutes"].mean().plot(marker="o", color=BLUE)
-save("5_time_by_hour.png", "Rush hours", "Hour ordered", "Avg minutes")
-
-plt.figure(figsize=(7, 4))
-X.groupby("multiple_deliveries")["minutes"].mean().plot.bar(color=BLUE)
-save("6_time_by_multiple_deliveries.png", "Stacked orders slow things down", "Other deliveries on the same trip", "Avg minutes")
-
-plt.figure(figsize=(7, 4))
-X.groupby(pd.cut(X["rider_rating"], [0, 3.5, 4, 4.5, 4.8, 5]), observed=True)["minutes"].mean().plot.bar(color=BLUE)
-save("7_time_by_rider_rating.png", "Higher rated riders are faster", "Rider rating", "Avg minutes")
+plt.figure(figsize=(7, 4)); plt.hist(X["minutes"], bins=60, color=G); save("1_trip_minutes.png", "Pickup to drop off time", "Minutes", "Orders")
+plt.figure(figsize=(7, 4)); X.groupby(pd.cut(X["distance_km"], range(0, 32, 2)), observed=True)["minutes"].median().plot(marker="o", color=G)
+save("2_minutes_by_distance.png", "Further trips take longer", "Distance (km)", "Median minutes")
+plt.figure(figsize=(7, 4)); X.groupby(X["pickup_hour"].astype(int))["minutes"].median().loc[8:19].plot(marker="o", color=G)
+save("3_minutes_by_hour.png", "Time of day", "Pickup hour", "Median minutes")
+plt.figure(figsize=(7, 4)); X.groupby("weekday")["minutes"].median().plot.bar(color=G)
+save("4_minutes_by_weekday.png", "Day of week (Monday = 1)", "Weekday", "Median minutes")
+plt.figure(figsize=(7, 4)); X.groupby(pd.cut(X["temperature"], [10, 18, 21, 24, 27, 33]), observed=True)["minutes"].median().plot.bar(color=G)
+save("5_minutes_by_temperature.png", "Temperature", "Degrees Celsius", "Median minutes")
+plt.figure(figsize=(7, 4)); X.groupby(pd.qcut(X["rider_orders"], 5, duplicates="drop"), observed=True)["minutes"].median().plot.bar(color=G)
+save("6_minutes_by_rider_experience.png", "Rider experience", "Orders delivered (quintiles)", "Median minutes")
 print("Saved charts to", out)
