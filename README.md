@@ -3,7 +3,7 @@
 Predicts how many minutes a motorbike delivery in Nairobi takes **from pickup to drop off**, with a LightGBM model
 trained on real Sendy orders from Zindi's Sendy Logistics Challenge.
 
-**Live site:** https://chigozieumeukeje19-netizen.github.io/ona-delivery-eta/
+**Live site:** https://chelsea911716.github.io/ona-delivery-eta/
 **Notebook:** `notebooks/Ona_Nairobi_Delivery_Time.ipynb` (Google Colab, pandas)
 
 ## Results on the test week (days 25 to 31, never seen in training)
